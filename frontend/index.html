@@ -1,0 +1,246 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Meeting Intelligence</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <base href="/" />
+  <script>
+    // In case frontend is opened via file://, guess backend origin
+    window.API_BASE = window.location.origin.startsWith('http') ? '' : 'http://localhost:8000';
+    async function apiFetch(path, opts) {
+      const base = window.API_BASE || '';
+      return fetch(base + path, opts);
+    }
+  </script>
+</head>
+<body class="bg-gray-50 text-gray-900">
+  <header class="sticky top-0 z-10 bg-white/80 backdrop-blur border-b border-gray-200">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <div class="w-8 h-8 rounded bg-indigo-600 flex items-center justify-center text-white font-bold">MI</div>
+        <h1 class="text-lg font-semibold">Meeting Intelligence</h1>
+      </div>
+      <a href="/docs" class="text-sm text-indigo-600 hover:text-indigo-700">API Docs</a>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-6 space-y-6">
+    <!-- Upload Card -->
+    <section class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+      <h2 class="text-base font-semibold mb-4">Upload Meeting Audio/Video</h2>
+      <div id="dropzone" class="border-2 border-dashed border-gray-300 rounded-lg p-6 flex flex-col items-center justify-center text-center cursor-pointer hover:border-indigo-400 transition">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10 text-gray-400" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 3a1 1 0 011-1h3a1 1 0 010 2H5v12h3a1 1 0 110 2H4a1 1 0 01-1-1V3zm10-1a1 1 0 000 2h3v12h-3a1 1 0 100 2h4a1 1 0 001-1V3a1 1 0 00-1-1h-4z" clip-rule="evenodd"/></svg>
+        <p class="mt-3 text-sm text-gray-600">Drag & drop a file here, or click to browse</p>
+        <p class="mt-1 text-xs text-gray-400">Supported: MP3, WAV, MP4</p>
+        <input type="file" id="fileInput" class="hidden" />
+      </div>
+      <div class="mt-3 flex items-center justify-between">
+        <div id="fileMeta" class="text-sm text-gray-600"></div>
+        <button id="uploadBtn" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm hover:bg-indigo-700 disabled:opacity-50">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path d="M3 3a1 1 0 011-1h4a1 1 0 110 2H6.414l8.293 8.293a1 1 0 01-1.414 1.414L5 5.414V10a1 1 0 11-2 0V4a1 1 0 011-1z"/><path d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1z"/></svg>
+          Upload
+        </button>
+      </div>
+      <div id="statusBar" class="mt-4 hidden">
+        <div class="flex items-center gap-2 text-sm">
+          <span class="font-medium">Status:</span>
+          <span id="statusText" class="inline-flex items-center gap-2 px-2 py-1 rounded bg-gray-100 text-gray-700">Idle</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Insights & Search -->
+    <section id="resultSection" class="hidden space-y-6">
+      <!-- Meta -->
+      <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
+        <div id="meta" class="text-sm text-gray-700"></div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Summary -->
+        <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5 lg:col-span-2">
+          <h3 class="text-base font-semibold mb-3">Summary</h3>
+          <div id="summary" class="prose prose-sm max-w-none"></div>
+        </div>
+
+        <!-- Actions & Decisions -->
+        <div class="space-y-6">
+          <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
+            <h3 class="text-base font-semibold mb-3">Action Items</h3>
+            <ul id="actionsList" class="list-disc list-inside text-sm text-gray-700 space-y-1"></ul>
+          </div>
+          <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
+            <h3 class="text-base font-semibold mb-3">Decisions</h3>
+            <ul id="decisionsList" class="list-disc list-inside text-sm text-gray-700 space-y-1"></ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- Search -->
+      <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
+        <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+          <input id="q" class="flex-1 rounded-lg border-gray-300 focus:border-indigo-500 focus:ring-indigo-500 text-sm" placeholder="Semantic search (e.g., decisions about pricing)" />
+          <button id="searchBtn" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-800 text-white text-sm hover:bg-slate-900">Search</button>
+        </div>
+        <div id="searchRes" class="mt-4 grid gap-3"></div>
+      </div>
+
+      <!-- Transcript -->
+      <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
+        <h3 class="text-base font-semibold mb-3">Transcript</h3>
+        <div id="transcript" class="space-y-3 max-h-[500px] overflow-auto pr-1"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="py-8 text-center text-xs text-gray-500">Built for the Meeting Intelligence MVP</footer>
+
+  <script>
+    const dropzone = document.getElementById('dropzone');
+    const fileInput = document.getElementById('fileInput');
+    const uploadBtn = document.getElementById('uploadBtn');
+    const statusBar = document.getElementById('statusBar');
+    const statusText = document.getElementById('statusText');
+    const fileMeta = document.getElementById('fileMeta');
+    const resultSection = document.getElementById('resultSection');
+    const metaDiv = document.getElementById('meta');
+    const summaryDiv = document.getElementById('summary');
+    const actionsList = document.getElementById('actionsList');
+    const decisionsList = document.getElementById('decisionsList');
+    const transcriptDiv = document.getElementById('transcript');
+    const searchBtn = document.getElementById('searchBtn');
+    const searchRes = document.getElementById('searchRes');
+    const qInput = document.getElementById('q');
+
+    let jobId = null, meetingId = null, selectedFile = null;
+
+    function formatBytes(bytes) {
+      if (!bytes && bytes !== 0) return '';
+      const sizes = ['B', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(1024));
+      return (bytes / Math.pow(1024, i)).toFixed(1) + ' ' + sizes[i];
+    }
+    function formatTimeSec(s) {
+      const m = Math.floor(s / 60), r = s % 60;
+      return `${m}:${String(r).padStart(2, '0')}`;
+    }
+
+    // Dropzone interactions
+    dropzone.addEventListener('click', () => fileInput.click());
+    dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('border-indigo-400','bg-indigo-50'); });
+    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('border-indigo-400','bg-indigo-50'));
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('border-indigo-400','bg-indigo-50');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        selectedFile = e.dataTransfer.files[0];
+        fileMeta.textContent = `${selectedFile.name} • ${formatBytes(selectedFile.size)}`;
+      }
+    });
+    fileInput.addEventListener('change', (e) => {
+      selectedFile = e.target.files[0];
+      if (selectedFile) fileMeta.textContent = `${selectedFile.name} • ${formatBytes(selectedFile.size)}`;
+    });
+
+    uploadBtn.addEventListener('click', async () => {
+      const f = selectedFile || fileInput.files[0];
+      if (!f) { alert('Select a file'); return; }
+      const fd = new FormData();
+      fd.append('file', f);
+      statusBar.classList.remove('hidden');
+      statusText.textContent = 'Uploading...';
+      uploadBtn.disabled = true;
+      try {
+        const resp = await apiFetch('/api/upload', { method: 'POST', body: fd });
+        const data = await resp.json();
+        jobId = data.job_id; meetingId = data.meeting_id;
+        statusText.textContent = 'Queued';
+        pollStatus();
+      } catch(err) {
+        statusText.textContent = 'Upload failed';
+        uploadBtn.disabled = false;
+      }
+    });
+
+    async function pollStatus() {
+      try {
+        const res = await apiFetch(`/api/jobs/${jobId}`);
+        const job = await res.json();
+        statusText.textContent = job.status;
+        if (job.status === 'done') {
+          const m = await (await apiFetch(`/api/meetings/${meetingId}`)).json();
+          showResult(m);
+          uploadBtn.disabled = false;
+        } else if (job.status === 'failed') {
+          statusText.textContent = 'Failed';
+          uploadBtn.disabled = false;
+        } else {
+          setTimeout(pollStatus, 1500);
+        }
+      } catch (e) {
+        setTimeout(pollStatus, 2000);
+      }
+    }
+
+    function safeArray(value) { return Array.isArray(value) ? value : []; }
+
+    function showResult(m) {
+      resultSection.classList.remove('hidden');
+      metaDiv.textContent = `Meeting ID: ${m.meeting_id} • File: ${m.filename} • Status: ${m.status}`;
+
+      // Summary
+      const s = m.summary || {};
+      const summaryText = s.summary_text || s.summary || '';
+      summaryDiv.innerHTML = summaryText ? `<p>${summaryText}</p>` : '<p class="text-gray-500">No summary available.</p>';
+
+      // Actions & Decisions
+      actionsList.innerHTML = '';
+      decisionsList.innerHTML = '';
+      safeArray(s.action_items).forEach(it => {
+        const li = document.createElement('li');
+        li.textContent = typeof it === 'string' ? it : JSON.stringify(it);
+        actionsList.appendChild(li);
+      });
+      safeArray(s.decisions).forEach(d => {
+        const li = document.createElement('li');
+        li.textContent = typeof d === 'string' ? d : JSON.stringify(d);
+        decisionsList.appendChild(li);
+      });
+
+      // Transcript
+      transcriptDiv.innerHTML = '';
+      (m.transcript || []).forEach(seg => {
+        const row = document.createElement('div');
+        row.className = 'flex items-start gap-3';
+        row.innerHTML = `
+          <div class="mt-1 text-xs text-gray-500 w-14 shrink-0">${formatTimeSec(seg.start_sec || 0)}</div>
+          <div class="flex-1">
+            <div class="text-xs text-gray-500">${seg.speaker || 'Speaker'}</div>
+            <div class="text-sm text-gray-800">${seg.text || ''}</div>
+          </div>`;
+        transcriptDiv.appendChild(row);
+      });
+    }
+
+    searchBtn.addEventListener('click', async () => {
+      const q = qInput.value.trim();
+      if (!q) return;
+      searchRes.innerHTML = '<div class="text-sm text-gray-500">Searching...</div>';
+      const res = await (await apiFetch(`/api/search?meeting_id=${meetingId}&q=${encodeURIComponent(q)}`)).json();
+      const items = res.results || [];
+      if (!items.length) { searchRes.innerHTML = '<div class="text-sm text-gray-500">No results.</div>'; return; }
+      searchRes.innerHTML = '';
+      items.forEach(r => {
+        const card = document.createElement('div');
+        card.className = 'p-3 rounded-lg border border-gray-200 bg-gray-50';
+        card.innerHTML = `
+          <div class="text-xs text-gray-500 mb-1">${r.speaker || 'Segment'} • ${formatTimeSec(r.start_sec || 0)}–${formatTimeSec(r.end_sec || 0)}</div>
+          <div class="text-sm text-gray-800">${r.text || ''}</div>`;
+        searchRes.appendChild(card);
+      });
+    });
+  </script>
+</body>
+</html>
